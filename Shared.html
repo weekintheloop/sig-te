@@ -1,0 +1,302 @@
+<!-- Shared.html
+     Arquivo com utilitários JS e constantes compartilhadas extraídas de index.html.
+     Objetivo: tornar pressupostos e funções globais reutilizáveis entre componentes
+     (Ex.: CONFIG, helpers de UI, formatação e notificações).
+-->
+<script>
+/* ===========================
+   SHARED UTILITIES - SIG-TE
+   =========================== */
+
+/* CONFIG global (valores padrão usados por vários componentes) */
+const CONFIG = {
+    API_BASE_URL: '',
+    CACHE_DURATION: 5 * 60 * 1000, // 5 minutos
+    DEBOUNCE_DELAY: 300,
+    ANIMATION_DURATION: 300,
+    CHART_COLORS: {
+        primary: '#3b82f6',
+        success: '#22c55e',
+        warning: '#f59e0b',
+        error: '#ef4444',
+        info: '#06b6d4'
+    },
+    BUTTON_STYLES: {
+        base: 'inline-flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-all duration-300 hover:scale-105 focus:outline-none focus:ring-2 focus:ring-offset-2',
+        primary: 'bg-blue-500 text-white hover:bg-blue-600 focus:ring-blue-500',
+        iconOnly: 'p-2 rounded-full'
+    }
+};
+
+/* ---------------------
+   Utility helpers
+   --------------------- */
+function debounce(func, wait) {
+    let timeout;
+    return function executedFunction(...args) {
+        const later = () => {
+            clearTimeout(timeout);
+            func(...args);
+        };
+        clearTimeout(timeout);
+        timeout = setTimeout(later, wait);
+    };
+}
+
+function formatDate(date) {
+    try {
+        return new Date(date).toLocaleDateString('pt-BR');
+    } catch (e) {
+        return '';
+    }
+}
+
+function formatTime(time) {
+    try {
+        return new Date(`2000-01-01T${time}`).toLocaleTimeString('pt-BR', {
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+    } catch (e) {
+        return '';
+    }
+}
+
+function formatCurrency(value) {
+    try {
+        return new Intl.NumberFormat('pt-BR', {
+            style: 'currency',
+            currency: 'BRL'
+        }).format(value);
+    } catch (e) {
+        return String(value);
+    }
+}
+
+/* ---------------------
+   UI: loading / notifications / errors
+   --------------------- */
+function showLoading(element, text = 'Carregando...') {
+    if (!element) return;
+    try {
+        if (element.tagName === 'BUTTON' || element.type === 'submit') {
+            element.setAttribute('disabled', 'true');
+            if (!element.dataset.originalHtml) element.dataset.originalHtml = element.innerHTML;
+            element.innerHTML = `<span class="loading-spinner" style="width:18px;height:18px;border:2px solid rgba(255,255,255,0.3);border-top-color:white;border-radius:50%;display:inline-block;vertical-align:middle;margin-right:8px;animation:spin 1s linear infinite;"></span><span>${text}</span>`;
+            element.classList.add('cursor-not-allowed');
+        } else {
+            element.innerHTML = `
+                <div class="flex items-center justify-center py-8">
+                    <div class="loading-spinner"></div>
+                    <span class="ml-3">${text}</span>
+                </div>
+            `;
+        }
+    } catch (e) {
+        console.warn('showLoading error', e);
+    }
+}
+
+function hideLoading(element) {
+    if (!element) return;
+    try {
+        if (element.tagName === 'BUTTON' || element.type === 'submit') {
+            element.removeAttribute('disabled');
+            element.classList.remove('cursor-not-allowed');
+            if (element.dataset && element.dataset.originalHtml) {
+                element.innerHTML = element.dataset.originalHtml;
+                delete element.dataset.originalHtml;
+            }
+        } else {
+            element.innerHTML = '';
+        }
+    } catch (e) {
+        console.warn('hideLoading error', e);
+    }
+}
+
+function showError(element, message) {
+    if (element) {
+        element.innerHTML = `
+            <div class="text-center text-error-500 py-8">
+                <i class="fas fa-exclamation-triangle text-4xl mb-4"></i>
+                <p>${message}</p>
+            </div>
+        `;
+    }
+}
+
+function showSuccess(message) {
+    showNotification(message, 'success');
+}
+
+function showNotification(message, type = 'info') {
+    try {
+        const notification = document.createElement('div');
+        notification.className = `fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg transition-all duration-300 transform translate-x-full`;
+        
+        const colors = {
+            success: 'bg-success-500 text-white',
+            error: 'bg-error-500 text-white',
+            warning: 'bg-warning-500 text-white',
+            info: 'bg-info-500 text-white'
+        };
+        
+        notification.className += ` ${colors[type] || colors.info}`;
+        notification.innerHTML = `
+            <div class="flex items-center gap-3">
+                <i class="fas fa-${type === 'success' ? 'check' : type === 'error' ? 'times' : type === 'warning' ? 'exclamation' : 'info'}-circle"></i>
+                <span>${message}</span>
+                <button onclick="this.parentElement.parentElement.remove()" class="ml-2" aria-label="Fechar notificação">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+        `;
+        
+        document.body.appendChild(notification);
+        // Entrada animada
+        setTimeout(() => notification.classList.remove('translate-x-full'), 100);
+        // Auto remover
+        setTimeout(() => {
+            notification.classList.add('translate-x-full');
+            setTimeout(() => notification.remove(), 300);
+        }, 5000);
+    } catch (e) {
+        console.warn('showNotification error', e);
+    }
+}
+
+/* ---------------------
+   Markdown -> HTML simples (chat)
+   --------------------- */
+function markdownToHtml(md) {
+    if (!md) return '<div class="message bot">Nenhum conteúdo disponível</div>';
+    md = String(md);
+    const lines = md.split(/\r?\n/);
+    let html = '';
+    let inList = false;
+
+    const flushList = () => {
+        if (inList) {
+            html += '</ul>';
+            inList = false;
+        }
+    };
+
+    for (let rawLine of lines) {
+        const line = rawLine.replace(/\t/g, '    ').trimRight();
+
+        if (/^#{3}\s+(.*)/.test(line)) {
+            flushList();
+            html += `<h3>${line.replace(/^#{3}\s+/, '')}</h3>`;
+            continue;
+        }
+        if (/^#{2}\s+(.*)/.test(line)) {
+            flushList();
+            html += `<h2>${line.replace(/^#{2}\s+/, '')}</h2>`;
+            continue;
+        }
+        if (/^#\s+(.*)/.test(line)) {
+            flushList();
+            html += `<h1>${line.replace(/^#\s+/, '')}</h1>`;
+            continue;
+        }
+
+        if (/^[-*]\s+(.*)/.test(line)) {
+            if (!inList) {
+                html += '<ul>';
+                inList = true;
+            }
+            const item = line.replace(/^[-*]\s+/, '');
+            html += `<li>${item}</li>`;
+            continue;
+        }
+
+        if (line.trim() === '') {
+            flushList();
+            html += '<p></p>';
+            continue;
+        }
+
+        let content = line
+            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+            .replace(/\*(.+?)\*/g, '<em>$1</em>')
+            .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+            .replace(/`([^`]+)`/g, '<code>$1</code>');
+
+        html += `<p>${content}</p>`;
+    }
+
+    flushList();
+    return `<div class="message bot" style="white-space:normal; text-align:left;">${html}</div>`;
+}
+
+/* ---------------------
+   BR locale utils (seleção reduzida)
+   --------------------- */
+const BRLocaleUtils = {
+    tz: 'America/Sao_Paulo',
+    formatDateBR(value) {
+        try {
+            const d = value ? new Date(value) : new Date();
+            if (isNaN(d.getTime())) return '';
+            return new Intl.DateTimeFormat('pt-BR', { timeZone: this.tz }).format(d);
+        } catch { return ''; }
+    },
+    formatTimeBR(value) {
+        try {
+            const d = value ? new Date(value) : new Date();
+            if (isNaN(d.getTime())) return '';
+            return new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: this.tz }).format(d);
+        } catch { return ''; }
+    },
+    onlyDigits(v) { return (v || '').replace(/\D+/g, ''); },
+    maskCPF(v) { v = this.onlyDigits(v).slice(0,11); return v.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2'); },
+    validateCPF(cpf) { /* implementação leve */ 
+        cpf = this.onlyDigits(cpf);
+        if (!cpf || cpf.length !== 11 || /^([0-9])\1+$/.test(cpf)) return false;
+        const calc = (base) => {
+            let sum = 0; for (let i = 0; i < base.length; i++) sum += parseInt(base[i]) * ((base.length + 1) - i);
+            const r = sum % 11; return (r < 2) ? 0 : 11 - r;
+        };
+        const d1 = calc(cpf.slice(0,9)); const d2 = calc(cpf.slice(0,9) + d1);
+        return cpf === cpf.slice(0,9) + String(d1) + String(d2);
+    }
+};
+
+/* ---------------------
+   UI: loading / notifications / errors (continuação)
+   --------------------- */
+/* New utility: Create consistent icon buttons (for theme toggle, Abrir colab, etc.) */
+function createIconButton(iconClass, text = '', onClick = null, options = {}) {
+    const button = document.createElement('button');
+    button.className = `${CONFIG.BUTTON_STYLES.base} ${options.variant === 'iconOnly' ? CONFIG.BUTTON_STYLES.iconOnly : CONFIG.BUTTON_STYLES.primary}`;
+    button.innerHTML = `<i class="${iconClass}"></i>${text ? ` <span>${text}</span>` : ''}`;
+    if (onClick) button.addEventListener('click', onClick);
+    return button;
+}
+
+/* Exemplo de uso (adicione ao seu script principal):
+   - Para botão de tema: createIconButton('fas fa-sun', '', () => toggleTheme())
+   - Para Abrir colab: createIconButton('fas fa-external-link-alt', 'Abrir Colab', () => window.open('https://colab.research.google.com/', '_blank'))
+   Isso garante consistência com o estilo sol-lua.
+*/
+
+/* Expor/registrar em window para garantir disponibilidade global em outros scripts */
+window.SIGTE = window.SIGTE || {};
+window.SIGTE.CONFIG = CONFIG;
+window.SIGTE.helpers = {
+    debounce,
+    formatDate,
+    formatTime,
+    formatCurrency,
+    showLoading,
+    hideLoading,
+    showError,
+    showSuccess,
+    showNotification,
+    markdownToHtml,
+    BRLocaleUtils,
+    createIconButton
+};
+</script>
